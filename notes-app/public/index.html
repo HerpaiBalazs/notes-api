@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="UTF-8">
+<title>Jegyzetmegosztó</title>
+</head>
+<body>
+<h2>Register / Login</h2>
+<input id="username" placeholder="Username">
+<input id="email" placeholder="Email">
+<input id="pass" placeholder="Password" type="password">
+<button onclick="register()">Register</button>
+<button onclick="login()">Login</button>
+
+<h2>My Notes</h2>
+<div>
+    <input id="noteTitle" placeholder="Title">
+    <textarea id="noteContent" placeholder="Content"></textarea>
+    <label><input type="checkbox" id="notePublic"> Public</label>
+    <button onclick="createNote()">Add Note</button>
+</div>
+<div id="myNotes"></div>
+
+<h2>Public Notes</h2>
+<div id="publicNotes"></div>
+
+<script>
+let userId = null;
+let editingNoteId = null;
+
+async function register() {
+    const r = await fetch("/api/auth/register", {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({
+            username: username.value,
+            email: email.value,
+            password: pass.value
+        })
+    });
+    const data = await r.json();
+    alert(data.error || data.message);
+}
+
+async function login() {
+    const r = await fetch("/api/auth/login", {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({ email: email.value, password: pass.value })
+    });
+    const data = await r.json();
+    if(data.userId) {
+        userId = data.userId;
+        alert("Logged in as " + data.username);
+        loadMyNotes();
+        loadPublicNotes();
+    } else alert(data.error);
+}
+
+async function createNote() {
+    const data = {
+        userId,
+        title: noteTitle.value,
+        content: noteContent.value,
+        isPublic: notePublic.checked
+    };
+
+    if(editingNoteId){
+        await fetch("/api/notes/" + editingNoteId, {
+            method:"PUT",
+            headers:{"Content-Type":"application/json"},
+            body:JSON.stringify(data)
+        });
+        editingNoteId = null;
+        document.querySelector("button[onclick='createNote()']").textContent = "Add Note";
+    } else {
+        await fetch("/api/notes", {
+            method:"POST",
+            headers:{"Content-Type":"application/json"},
+            body:JSON.stringify(data)
+        });
+    }
+
+    noteTitle.value = "";
+    noteContent.value = "";
+    notePublic.checked = false;
+
+    loadMyNotes();
+    loadPublicNotes();
+}
+
+async function loadMyNotes() {
+    const r = await fetch("/api/notes/user/" + userId);
+    const notes = await r.json();
+    const div = document.getElementById("myNotes");
+    div.innerHTML = "";
+
+    notes.forEach(n => {
+        const el = document.createElement("div");
+        el.innerHTML = `
+            <b>${n.title}</b>: ${n.content} [${n.is_public ? "Public" : "Private"}]
+            <button onclick="editNote(${n.id}, \`${n.title}\`, \`${n.content}\`, ${n.is_public})">Edit</button>
+            <button onclick="deleteNote(${n.id})">Delete</button>
+        `;
+        div.appendChild(el);
+    });
+}
+
+async function loadPublicNotes() {
+    const r = await fetch("/api/notes/public");
+    const notes = await r.json();
+    const div = document.getElementById("publicNotes");
+    div.innerHTML = "";
+    notes.forEach(n => {
+        const el = document.createElement("div");
+        el.innerHTML = `<b>${n.title}</b> by ${n.username}: ${n.content}`;
+        div.appendChild(el);
+    });
+}
+
+function editNote(id, title, content, isPublic){
+    noteTitle.value = title;
+    noteContent.value = content;
+    notePublic.checked = !!isPublic;
+    editingNoteId = id;
+    document.querySelector("button[onclick='createNote()']").textContent = "Update Note";
+}
+
+async function deleteNote(id){
+    if(!confirm("Biztosan törlöd?")) return;
+    await fetch("/api/notes/" + id, { method:"DELETE" });
+    loadMyNotes();
+    loadPublicNotes();
+}
+</script>
+</body>
+</html>
